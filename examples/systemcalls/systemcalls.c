@@ -1,5 +1,10 @@
 #include "systemcalls.h"
 
+#include <fcntl.h>      // for open()
+#include <stdlib.h>     // for system()
+#include <sys/wait.h>   // for waiting functions
+#include <unistd.h>     // for fork() and execv()
+
 /**
  * @param cmd the command to execute with system()
  * @return true if the command in @param cmd was executed
@@ -9,13 +14,16 @@
 */
 bool do_system(const char *cmd)
 {
+    int status = system(cmd);
 
-/*
- * TODO  add your code here
- *  Call the system() function with the command set in the cmd
- *   and return a boolean true if the system() call completed with success
- *   or false() if it returned a failure
-*/
+    if (status == -1)
+        return false; // call to system() failed
+
+    // gotcha: system() returns the wait status of /bin/sh instead of the exit code
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+        return false; // exited abnormally or with non-0 status
+
+    // typical "everything went well" path, returns true
 
     return true;
 }
@@ -45,19 +53,26 @@ bool do_exec(int count, ...)
         command[i] = va_arg(args, char *);
     }
     command[count] = NULL;
-    // this line is to avoid a compile warning before your implementation is complete
-    // and may be removed
-    command[count] = command[count];
 
-/*
- * TODO:
- *   Execute a system command by calling fork, execv(),
- *   and wait instead of system (see LSP page 161).
- *   Use the command[0] as the full path to the command to execute
- *   (first argument to execv), and use the remaining arguments
- *   as second argument to the execv() command.
- *
-*/
+    int status;
+    pid_t pid = fork();
+
+    if (pid < 0)
+        return false; // fork failed
+
+    if (pid == 0)
+    {
+        execv(command[0], command);
+        _exit(EXIT_FAILURE); // execv only returns on failure
+    }
+
+    if (waitpid(pid, &status, 0) < 0)
+        return false; // wait failed
+
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+        return false; // exited abnormally or with non-0 status
+
+    // the command ran and returned exit code 0, let the function return true
 
     va_end(args);
 
@@ -80,18 +95,40 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
         command[i] = va_arg(args, char *);
     }
     command[count] = NULL;
-    // this line is to avoid a compile warning before your implementation is complete
-    // and may be removed
-    command[count] = command[count];
 
+    int status;
+    pid_t pid = fork();
 
-/*
- * TODO
- *   Call execv, but first using https://stackoverflow.com/a/13784315/1446624 as a refernce,
- *   redirect standard out to a file specified by outputfile.
- *   The rest of the behaviour is same as do_exec()
- *
-*/
+    if (pid < 0)
+        return false; // fork failed
+
+    if (pid == 0)
+    {
+        int fd = open(outputfile, O_WRONLY | O_CREAT | O_TRUNC, 0644); //default RW-R--R-- on creation
+
+        if (fd < 0)
+            _exit(EXIT_FAILURE); // could not open or create the output file
+
+        // redirect stdout to file, setting STDOUT to our fd
+        if (dup2(fd, STDOUT_FILENO) < 0)
+        {
+            // dup2 failed
+            close(fd);
+            _exit(EXIT_FAILURE);
+        }
+        close(fd);
+
+        execv(command[0], command);
+        _exit(EXIT_FAILURE); // execv only returns on failure
+    }
+
+    if (waitpid(pid, &status, 0) < 0)
+        return false; // wait failed
+
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+        return false; // exited abnormally or with non-0 status
+
+    // the command ran and returned exit code 0, let the function return true
 
     va_end(args);
 

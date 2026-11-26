@@ -48,8 +48,6 @@ then
 		exit 1
 	fi
 fi
-make clean
-make
 
 for i in $( seq 1 $NUMFILES)
 do
