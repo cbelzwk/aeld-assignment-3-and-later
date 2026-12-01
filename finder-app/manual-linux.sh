@@ -12,6 +12,8 @@ BUSYBOX_VERSION=1_33_1
 FINDER_APP_DIR=$(realpath $(dirname $0))
 ARCH=arm64
 CROSS_COMPILE=aarch64-none-linux-gnu-
+# Cap build parallelism so the self-hosted CI runner doesn't run OOM
+JOBS=12
 
 if [ $# -lt 1 ]
 then
@@ -41,7 +43,7 @@ if [ ! -e ${OUTDIR}/linux-stable/arch/${ARCH}/boot/Image ]; then
     git checkout ${KERNEL_VERSION}
 
     make ARCH=${ARCH} CROSS_COMPILE=${CROSS_COMPILE} defconfig
-    make ARCH=${ARCH} CROSS_COMPILE=${CROSS_COMPILE} -j$(nproc) Image
+    make ARCH=${ARCH} CROSS_COMPILE=${CROSS_COMPILE} -j${JOBS} Image
 fi
 
 echo "Adding the Image in outdir"
@@ -87,7 +89,7 @@ else
 fi
 
 # Make and install busybox
-make CROSS_COMPILE=${CROSS_COMPILE} -j$(nproc)
+make CROSS_COMPILE=${CROSS_COMPILE} -j${JOBS}
 make CROSS_COMPILE=${CROSS_COMPILE} CONFIG_PREFIX=${OUTDIR}/rootfs install
 
 echo "Library dependencies"
